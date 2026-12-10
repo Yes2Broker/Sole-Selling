@@ -286,8 +286,10 @@
   /* ======================================================
      CONFIG  — fill these two values once
      ------------------------------------------------------
-     SUPABASE_ANON_KEY must be the LEGACY JWT key (starts
-     with "eyJ..."), NOT the newer "sb_publishable_..." key.
+     SUPABASE_ANON_KEY can be either the legacy anon key
+     (starts with "eyJ...") or the newer publishable key
+     (starts with "sb_publishable_..."). Never put the
+     service_role / secret key here.
      ====================================================== */
   const SUPABASE_URL      = 'https://avgaespihpokalwnohkr.supabase.co';
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF2Z2Flc3BpaHBva2Fsd25vaGtyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExNTkyNDAsImV4cCI6MjA5NjczNTI0MH0.gEESCAzCHSl9AxssmSjfKK4_wN8BixhLibQtMqGj0IY';
@@ -380,7 +382,9 @@
       // NOTE: select=* is passed literally (do not URL-encode the *)
       const url = SUPABASE_URL + '/rest/v1/projects?slug=eq.' + slug + '&active=eq.true&select=*';
       const res = await fetch(url, {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: SUPABASE_ANON_KEY.startsWith('eyJ')
+          ? { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+          : { apikey: SUPABASE_ANON_KEY }  // sb_publishable_ keys must not be sent as a Bearer token
       });
       if(!res.ok){ showFatal('Could not load project', 'Please try again in a moment.'); return; }
 
