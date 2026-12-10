@@ -173,6 +173,11 @@
         </div>
 
         <form id="leadForm" novalidate>
+          <!-- Spam trap: hidden from people, bots fill it in -->
+          <div aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;">
+            <label for="website">Website</label>
+            <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" />
+          </div>
           <div class="row">
             <div class="field">
               <label for="firstName">First Name <span class="req">*</span></label>
@@ -291,12 +296,12 @@
      (starts with "sb_publishable_..."). Never put the
      service_role / secret key here.
      ====================================================== */
-  const SUPABASE_URL      = 'https://avgaespihpokalwnohkr.supabase.co';
-  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF2Z2Flc3BpaHBva2Fsd25vaGtyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExNTkyNDAsImV4cCI6MjA5NjczNTI0MH0.gEESCAzCHSl9AxssmSjfKK4_wN8BixhLibQtMqGj0IY';
+  const SUPABASE_URL      = 'https://cehemsqrpwgvwxmdobuw.supabase.co';
+  const SUPABASE_ANON_KEY = 'sb_publishable_Usm6raIBl6GFfsfDMaqMVw_ag9OVcOY';
 
-  /* LeadPlus CRM (same for every project) */
-  const API_ENDPOINT = 'https://yesbroker.leadpluss.com/Services/api/TenantLeads/Submit';
-  const VENDOR_KEY   = '9DFDFC38-3317-4604-AF79-3B64793C19F3';
+  /* Leads go to our own serverless function (api/lead.js), which holds the
+     LeadPlus CRM vendor key server-side. The key is never sent to the browser. */
+  const LEAD_ENDPOINT = '/api/lead';
 
   /* ===== Standard options — IDENTICAL for every project ===== */
   const PROPERTY_TYPES = ['1 BHK','2 BHK','3 BHK','4 BHK','5 BHK','Other'];
@@ -477,75 +482,47 @@
     if(!CONFIG){ topAlert('Project still loading — please wait a second.'); return; }
     if(!validate()){ topAlert('Please complete the highlighted fields.'); return; }
 
-    const budgetVal   = f.budget.value;
-    const budgetLabel = f.budget.options[f.budget.selectedIndex].text.trim();
-    const reference   = f.reference.value;
-
-    const isOther   = f.propertyType.value === 'Other';
-    const otherText = f.otherType.value.trim();
-    // CRM's PropertyType field only accepts its fixed list, so send "Other"
-    // as the marker and carry the typed value in the description below.
-    const propType  = isOther ? 'Other' : f.propertyType.value;
-
-    const msgParts = [];
-    if(isOther && otherText){ msgParts.push('Property Type: ' + otherText); }
-    msgParts.push('Budget: ' + budgetLabel);
-    let refDetail = reference;
-    if(reference === 'CP/Broker'){ refDetail += ' (Name: ' + f.cpName.value.trim() + ', Contact: ' + f.cpPhone.value.trim() + ')'; }
-    if(reference === 'Other'){ refDetail += ' (' + f.refOther.value.trim() + ')'; }
-    msgParts.push('Reference: ' + refDetail);
-    const message = msgParts.join(' | ');
-
-    const payload = {
-      FirstName  : f.firstName.value.trim(),
-      LastName   : f.lastName.value.trim(),
-      ISD        : '+91',
-      Phone      : f.phone.value.trim(),
-      EmailId    : '',
-      State      : CONFIG.state    || '',
-      City       : CONFIG.city     || '',
-      Location   : CONFIG.location || '',
-      Project    : CONFIG.name     || '',
-      PropertyFor: CONFIG.property_for || 'Buy',
-      Property   : CONFIG.property     || 'Flat',
-      PropertyType: propType,
-      Budget     : Number(budgetVal),
-      Reference  : (reference === 'CP/Broker' || reference === 'Other') ? '' : reference,  // CP/Broker & Other go in Message only
-      Message    : message,
-      LeadSource : CONFIG.lead_source || 'Walk In',
-      vendor_key : VENDOR_KEY
+    const debug = new URLSearchParams(location.search).get('debug') === '1';
+    const body = {
+      project     : CONFIG.slug,
+      firstName   : f.firstName.value.trim(),
+      lastName    : f.lastName.value.trim(),
+      phone       : f.phone.value.trim(),
+      propertyType: f.propertyType.value,
+      otherType   : f.otherType.value.trim(),
+      budget      : Number(f.budget.value),
+      reference   : f.reference.value,
+      cpName      : f.cpName.value.trim(),
+      cpPhone     : f.cpPhone.value.trim(),
+      refOther    : f.refOther.value.trim(),
+      website     : document.getElementById('website').value,
+      debug       : debug
     };
 
     submitBtn.disabled = true; spinner.style.display='inline-block'; btnLabel.textContent='Submitting…';
-    let leadSent = false, dbg = '';
+    let dbg = '';
     try{
-      const res = await fetch(API_ENDPOINT, {
-        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+      const res = await fetch(LEAD_ENDPOINT, {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
       });
-      let data = {}, raw = '';
-      try{ raw = await res.text(); data = JSON.parse(raw); }catch(_){}
-      dbg = 'HTTP ' + res.status + ' ' + raw.slice(0,300);
-      if(res.ok){
-        leadSent = true;
-      }else{
-        topAlert((data && (data.Message || data.message)) || 'Something went wrong (error ' + res.status + '). Please try again.');
-      }
-    }catch(err){
-      // The cross-origin CRM response can be unreadable even though the lead WAS
-      // created. Treat this as sent rather than showing a false error.
-      console.warn('CRM response not readable (lead likely saved):', err);
-      dbg = 'REQUEST FAILED: ' + err.name + ': ' + err.message + '  (blocked by browser/CORS or no network - lead probably NOT saved)';
-      leadSent = true;
-    }finally{
-      if(leadSent){
+      let data = {};
+      try{ data = await res.json(); }catch(_){}
+      dbg = 'HTTP ' + res.status + '\n' + JSON.stringify(data, null, 1);
+      if(res.ok && data.ok){
         projectBanner.style.display='none'; formBody.style.display='none';
         doneState.classList.add('show');
+      }else{
+        topAlert(data.error || 'Something went wrong (error ' + res.status + '). Please try again.');
       }
+    }catch(err){
+      console.error('Lead submit failed:', err);
+      dbg = 'REQUEST FAILED: ' + err.name + ': ' + err.message;
+      topAlert('Could not submit — please check your internet and try again.');
+    }finally{
       submitBtn.disabled=false; spinner.style.display='none'; btnLabel.textContent='Submit Enquiry';
-      if(new URLSearchParams(location.search).get('debug')==='1'){
+      if(debug){
         const box = document.getElementById('dbgBox');
-        const shown = Object.assign({}, payload); delete shown.vendor_key;
-        box.textContent = 'REQUEST SENT:\n' + JSON.stringify(shown) + '\n\nCRM RESULT:\n' + dbg;
+        box.textContent = 'SERVER RESULT:\n' + dbg;
         box.style.display = 'block';
       }
     }
