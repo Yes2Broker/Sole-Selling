@@ -139,10 +139,14 @@ module.exports = async (req, res) => {
     return send(res, 502, { ok: false, error: 'Could not submit right now. Please try again.' });
   }
 
-  if (crmStatus < 200 || crmStatus >= 300) {
+  // LeadPlus answers {"statusCode":"Ok"} when the lead is saved.
+  let crm = null;
+  try { crm = JSON.parse(crmText); } catch (_) {}
+  const crmCode = crm && crm.statusCode != null ? String(crm.statusCode).toLowerCase() : null;
+  const crmOk = crmStatus >= 200 && crmStatus < 300 && (crmCode === null || crmCode === 'ok');
+  if (!crmOk) {
     console.error('CRM rejected lead:', crmStatus, crmText.slice(0, 500));
-    let m = '';
-    try { const d = JSON.parse(crmText); m = d.Message || d.message || ''; } catch (_) {}
+    const m = (crm && (crm.Message || crm.message)) || '';
     return send(res, 502, { ok: false, error: m || 'Something went wrong (error ' + crmStatus + '). Please try again.' });
   }
 
